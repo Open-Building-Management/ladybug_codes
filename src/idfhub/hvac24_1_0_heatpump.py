@@ -83,7 +83,7 @@ def water_to_water_heatpump(name):
     conf = CONF[name]
     # searching for constructor datas :-)
     datas = {}
-    json_path = resolve_config_path(f"hardware/{conf["model"]}")
+    json_path = resolve_config_path(f"hardware/{conf['model']}")
     try:
         with open(json_path, "r", encoding="utf-8") as f:
             datas = json.load(f)
