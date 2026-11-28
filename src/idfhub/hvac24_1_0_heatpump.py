@@ -19,7 +19,7 @@ from idfhub.idf_autocomplete.v24_1_0.idf_types_short import (
     HeatpumpWatertowaterEquationfitHeatingType,
 )
 
-from idfhub.common import idf, CONF
+from idfhub.common import idf, CONF, resolve_config_path
 
 
 def create_quadlincurve(name, coeff1, coeff2, coeff3, coeff4):
@@ -83,8 +83,9 @@ def water_to_water_heatpump(name):
     conf = CONF[name]
     # searching for constructor datas :-)
     datas = {}
+    json_path = resolve_config_path(f"hardware/{conf["model"]}")
     try:
-        with open(f"hardware/{conf["model"]}", "r", encoding="utf-8") as f:
+        with open(json_path, "r", encoding="utf-8") as f:
             datas = json.load(f)
             capacity_curve = quadlincurve(name, datas, "capacity_curve")
             power_curve = quadlincurve(name, datas, "power_curve")
