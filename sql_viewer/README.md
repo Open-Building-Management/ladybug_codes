@@ -148,6 +148,26 @@ List available report variables:
 
 ```bash
 python eplus_sql_reader.py --list
+[?] Choose a file: 
+   2x7x70_lb1.3_S6_P40.sql
+   2x7x70_lb1.3_S6_P40_fcu_DDsizing.sql
+   4x8x70_lb1.3_S6_P40.sql
+ > ideal_heating.sql
+
+[?] Short label for legend: 
+[?] Add another file ? (y/N): 
+Site Outdoor Air Drybulb Temperature               | Environment                              | C         
+Site Outdoor Air Humidity Ratio                    | Environment                              | kgWater/kgDryAir
+Site Outdoor Air Relative Humidity                 | Environment                              | %         
+Zone Air Humidity Ratio                            | RDC                                      |           
+Zone Air Relative Humidity                         | RDC                                      | %               
+Zone Air Temperature                               | RDC                                      | C         
+Zone Air Temperature                               | RPLUS1                                   | C         
+Zone Air Temperature                               | SS                                       | C         
+Zone Ideal Loads Supply Air Total Cooling Rate     | IDEAL_RDC                                | W         
+Zone Ideal Loads Supply Air Total Cooling Rate     | IDEAL_RPLUS1                             | W         
+Zone Ideal Loads Supply Air Total Heating Rate     | IDEAL_RDC                                | W         
+Zone Ideal Loads Supply Air Total Heating Rate     | IDEAL_RPLUS1                             | W    
 ```
 
 Explore simulation environments:

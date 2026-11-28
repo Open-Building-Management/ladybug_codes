@@ -19,6 +19,24 @@ accumulate:
   soil_pump_energy_GJ:
     expression: soil_pump_elec * interval_minutes * 60 * 1e-9
     split_sign: false
+  pac_pump_energy_GJ:
+    expression: pac_pump_elec * interval_minutes * 60 * 1e-9
+    split_sign: false
+  zone_pump_energy_GJ:
+    expression: zone_pump_elec * interval_minutes * 60 * 1e-9
+    split_sign: false
+  fan_energy_GJ:
+    expression: (fan_rdc_elec + fan_rplus1_elec) * interval_minutes * 60 * 1e-9
+    split_sign: false
+  pac_energy_GJ:
+    expression: pac_elec * interval_minutes * 60 * 1e-9
+    split_sign: false
+  #ideal_cooling_energy_GJ:
+  #  expression: (idl_cooling_energy_rdc + idl_cooling_energy_rplus1) * interval_minutes * 60 * 1e-9
+  #  split_sign: false
+  #ideal_heating_energy_GJ:
+  #  expression: (idl_heating_energy_rdc + idl_heating_energy_rplus1) * interval_minutes * 60 * 1e-9
+  #  split_sign: false
 
 title: "Agence ACF PAC AXIOM EXW 240"
 # only for multidb plots 
@@ -66,6 +84,22 @@ variables:
 
   #main_rates: 
   #  - pac_elec
+
+idl_cooling_energy_rdc:
+  name: "Zone Ideal Loads Supply Air Total Cooling Rate"
+  key: "IDEAL_RDC"
+
+idl_cooling_energy_rplus1:
+  name: "Zone Ideal Loads Supply Air Total Cooling Rate"
+  key: "IDEAL_RPLUS1"
+
+idl_heating_energy_rdc:
+  name: "Zone Ideal Loads Supply Air Total Heating Rate"
+  key: "IDEAL_RDC"
+
+idl_heating_energy_rplus1:
+  name: "Zone Ideal Loads Supply Air Total Heating Rate"
+  key: "IDEAL_RPLUS1"
 
 soil_pump_elec:
   name: "Pump Electricity Rate"
