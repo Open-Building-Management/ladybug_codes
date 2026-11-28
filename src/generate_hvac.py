@@ -20,7 +20,7 @@ from idfhub.idf_autocomplete.v24_1_0.idf_helpers_short import (
     OutputTableSummaryreports, OutputcontrolTableStyle,
     OutputVariable, OutputSqlite,
     FluidpropertiesGlycolconcentration,FluidpropertiesGlycolconcentrationMeta,
-    DesignspecificationOutdoorair,
+    ZonehvacIdealloadsairsystem
 )
 from idfhub.idf_autocomplete.v24_1_0.idf_types_short import (
     TimestepType, SizingperiodDesigndayType, RunperiodType, VersionType, SimulationcontrolType,
@@ -32,7 +32,7 @@ from idfhub.idf_autocomplete.v24_1_0.idf_types_short import (
     OutputTableSummaryreportsType, OutputcontrolTableStyleType,
     OutputVariableType, OutputSqliteType,
     FluidpropertiesGlycolconcentrationType,
-    DesignspecificationOutdoorairType,
+    ZonehvacIdealloadsairsystemType
 )
 
 from idfhub.common import (
@@ -56,6 +56,7 @@ from idfhub.hvac24_1_0 import (
 )
 from idfhub.hvac24_1_0_airloops import add_airloop, cv_no_reheat, oa_mixer
 from idfhub.hvac24_1_0_coils import coil_system_cooling_dx
+from idfhub.hvac24_1_0_design import design_specification_oa
 from idfhub.hvac24_1_0_fan import fan
 from idfhub.hvac24_1_0_exchanger import heat_exchanger
 from idfhub.hvac24_1_0_geoexchanger import (
@@ -105,6 +106,7 @@ OA_MIXER = "oa_mixer"
 COIL_SYSTEM = "coil_system"
 COOLING_DX = "cooling_dx"
 BASEBOARDS = "baseboards"
+IDEAL = "ideal"
 
 USE_AIR = {"return": 0, "exhaust": 0}
 
@@ -119,17 +121,22 @@ class Outputs:
     def __init__(self, frequency="Timestep"):
         """initialise"""
         self.frequency = frequency
+        self.key="*"
 
     def set_frequency(self, frequency):
         """set the frequency"""
         self.frequency = frequency
 
-    def add_variable(self, variable_name, key="*"):
+    def set_key(self, key):
+        """set the key"""
+        self.key = key
+
+    def add_variable(self, variable_name):
         """add a variable to the ep output"""
         OutputVariable(
             idf,
             **OutputVariableType(
-                Key_Value=key,
+                Key_Value=self.key,
                 Variable_Name=variable_name,
                 Reporting_Frequency=self.frequency
             )
@@ -137,7 +144,8 @@ class Outputs:
 
 
 def add_variable(variable_name, key="*"):
-    """add a variable to the ep output"""
+    """add a variable to the ep output
+    with a reporting frequency fixed to Timestep"""
     OutputVariable(
         idf,
         **OutputVariableType(
@@ -150,6 +158,7 @@ def add_variable(variable_name, key="*"):
 
 def generate_zone_equipment(equipment_name: str, zone_name: str):
     """generate zone equipments for a zone"""
+    zone_equipment = None
     if BASEBOARDS in equipment_name:
         zone_equipment = baseboards(equipment_name, zone_name)
         equipments[equipment_name] = zone_equipment
@@ -168,7 +177,19 @@ def generate_zone_equipment(equipment_name: str, zone_name: str):
         )
         USE_AIR["exhaust"] = 1
         equipments[equipment_name] = coil_cooling_water
-    zone_equipments[zone_name].append(zone_equipment)
+    if IDEAL in equipment_name:
+        design_spec = design_specification_oa(zone_name)
+        zone_equipment = ZonehvacIdealloadsairsystem(
+            idf,
+            **ZonehvacIdealloadsairsystemType(
+                Name=equipment_name,
+                Zone_Supply_Air_Node_Name=air_nodes[zone_name]["air_inlet_node"],
+                Design_Specification_Outdoor_Air_Object_Name=design_spec.Name
+            )
+        )
+        USE_AIR["return"] = 1
+    if zone_equipment:
+        zone_equipments[zone_name].append(zone_equipment)
 
 
 def generate_equipment(equipment_name) -> bool:
@@ -245,24 +266,9 @@ def generate_equipments():
 def basic_zone_sizing(zone_name: str):
     """basic zone sizing"""
     zone_conf = CONF.get(zone_name, {})
-    # other methods : Flow/Person
-    design_spec = DesignspecificationOutdoorair(
-        idf,
-        **DesignspecificationOutdoorairType(
-            Name=f"{zone_name}_design_spec_oa",
-            Outdoor_Air_Method=zone_conf.get(
-                "Outdoor_Air_Method", "Flow/Zone"
-            ),
-            Outdoor_Air_Flow_per_Person=zone_conf.get(
-                "Outdoor_Air_Flow_per_Person", 0.007
-            ),
-            Outdoor_Air_Flow_per_Zone=zone_conf.get(
-                "Outdoor_Air_Flow_per_Zone", 0.1
-            )
-        )
-    )
+    design_spec = design_specification_oa(zone_name)
     # other methods : TemperatureDifference
-    return SizingZone(
+    SizingZone(
         idf,
         **SizingZoneType(
             Zone_or_ZoneList_Name=zone_name,
@@ -295,61 +301,67 @@ def add_equipment_variables():
         frequency = "Daily"
     if "force_frequency" in CONF:
         frequency = CONF["force_frequency"]
-    outputs = Outputs(frequency)
+    yml_out = Outputs(frequency)
+    std_out = Outputs()
 
     for equipment_name in EQUIPMENTS:
+        std_out.set_key(equipment_name)
         if COIL_SYSTEM in equipment_name and COOLING_DX in equipment_name:
-            add_variable("Cooling Coil Total Cooling Rate")
+            std_out.add_variable("Cooling Coil Total Cooling Rate")
         if PUMP in equipment_name:
-            outputs.add_variable("Pump Electricity Rate")
+            yml_out.add_variable("Pump Electricity Rate")
         if BOREHOLE in equipment_name:
             suffix = "Ground Heat Exchanger"
-            outputs.add_variable(f"{suffix} Heat Transfer Rate")
-            outputs.add_variable(f"{suffix} Inlet Temperature")
-            outputs.add_variable(f"{suffix} Outlet Temperature")
-            outputs.add_variable(f"{suffix} Average Borehole Temperature")
+            yml_out.add_variable(f"{suffix} Heat Transfer Rate")
+            yml_out.add_variable(f"{suffix} Inlet Temperature")
+            yml_out.add_variable(f"{suffix} Outlet Temperature")
+            yml_out.add_variable(f"{suffix} Average Borehole Temperature")
         if HP in equipment_name:
             suffix = "Heat Pump"
-            outputs.add_variable(f"{suffix} Load Side Outlet Temperature")
-            outputs.add_variable(f"{suffix} Load Side Inlet Temperature")
-            outputs.add_variable(f"{suffix} Source Side Outlet Temperature")
-            outputs.add_variable(f"{suffix} Source Side Inlet Temperature")
-            outputs.add_variable(f"{suffix} Source Side Mass Flow Rate")
-            outputs.add_variable(f"{suffix} Electricity Rate")
-            outputs.add_variable(f"{suffix} Load Side Heat Transfer Rate")
-            outputs.add_variable(f"{suffix} Source Side Heat Transfer Rate")
+            yml_out.add_variable(f"{suffix} Load Side Outlet Temperature")
+            yml_out.add_variable(f"{suffix} Load Side Inlet Temperature")
+            yml_out.add_variable(f"{suffix} Source Side Outlet Temperature")
+            yml_out.add_variable(f"{suffix} Source Side Inlet Temperature")
+            yml_out.add_variable(f"{suffix} Source Side Mass Flow Rate")
+            yml_out.add_variable(f"{suffix} Electricity Rate")
+            yml_out.add_variable(f"{suffix} Load Side Heat Transfer Rate")
+            yml_out.add_variable(f"{suffix} Source Side Heat Transfer Rate")
         if BOILER in equipment_name:
             suffix = "Boiler"
-            add_variable(f"{suffix} Heating Rate")
-            add_variable(f"{suffix} Inlet Temperature")
-            add_variable(f"{suffix} Outlet Temperature")
-            add_variable(f"{suffix} Part Load Ratio")
+            std_out.add_variable(f"{suffix} Heating Rate")
+            std_out.add_variable(f"{suffix} Inlet Temperature")
+            std_out.add_variable(f"{suffix} Outlet Temperature")
+            std_out.add_variable(f"{suffix} Part Load Ratio")
         if EXCHANGER in equipment_name:
             suffix = "Fluid Heat Exchanger"
-            add_variable(f"{suffix} Heat Transfer Rate")
-            add_variable(f"{suffix} Loop Supply Side Mass Flow Rate")
-            add_variable(f"{suffix} Loop Supply Side Inlet Temperature")
-            add_variable(f"{suffix} Loop Supply Side Outlet Temperature")
-            add_variable(f"{suffix} Loop Demand Side Mass Flow Rate")
-            add_variable(f"{suffix} Loop Demand Side Inlet Temperature")
-            add_variable(f"{suffix} Loop Demand Side Outlet Temperature")
+            std_out.add_variable(f"{suffix} Heat Transfer Rate")
+            std_out.add_variable(f"{suffix} Loop Supply Side Mass Flow Rate")
+            std_out.add_variable(f"{suffix} Loop Supply Side Inlet Temperature")
+            std_out.add_variable(f"{suffix} Loop Supply Side Outlet Temperature")
+            std_out.add_variable(f"{suffix} Loop Demand Side Mass Flow Rate")
+            std_out.add_variable(f"{suffix} Loop Demand Side Inlet Temperature")
+            std_out.add_variable(f"{suffix} Loop Demand Side Outlet Temperature")
         if FCU in equipment_name:
             #add_variable("Heating Coil Heating Rate")
-            add_variable("Cooling Coil Total Cooling Rate")
-            add_variable("Cooling Coil Sensible Cooling Rate")
-            add_variable("Cooling Coil Wetted Area Fraction")
-            add_variable("Fan Electricity Rate")
-            add_variable("Fan Coil Fan Electricity Rate")
-            add_variable("Fan Coil Heating Rate")
-            add_variable("Fan Coil Total Cooling Rate")
-            add_variable("Fan Coil Fan Speed Level")
+            std_out.add_variable("Cooling Coil Total Cooling Rate")
+            std_out.add_variable("Cooling Coil Sensible Cooling Rate")
+            std_out.add_variable("Cooling Coil Wetted Area Fraction")
+            std_out.add_variable("Fan Electricity Rate")
+            std_out.add_variable("Fan Coil Fan Electricity Rate")
+            std_out.add_variable("Fan Coil Heating Rate")
+            std_out.add_variable("Fan Coil Total Cooling Rate")
+            std_out.add_variable("Fan Coil Fan Speed Level")
         if FAN in equipment_name:
-            add_variable("Fan Electricity Rate")
-            add_variable("Fan Air Mass Flow Rate")
+            std_out.add_variable("Fan Electricity Rate")
+            std_out.add_variable("Fan Air Mass Flow Rate")
         if "baseboard" in equipment_name:
-            add_variable("Baseboard Total Heating Rate")
-            add_variable("Baseboard Water Inlet Temperature")
-            add_variable("Baseboard Water Outlet Temperature")
+            std_out.add_variable("Baseboard Total Heating Rate")
+            std_out.add_variable("Baseboard Water Inlet Temperature")
+            std_out.add_variable("Baseboard Water Outlet Temperature")
+        if IDEAL in equipment_name:
+            suffix = "Zone Ideal Loads Supply Air Total"
+            std_out.add_variable(f"{suffix} Heating Rate")
+            std_out.add_variable(f"{suffix} Cooling Rate")
 
 
 Timestep(
