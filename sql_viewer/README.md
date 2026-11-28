@@ -115,22 +115,29 @@ For example:
 
 ```yaml
 accumulate:
-  borehole_energy_GJ: glhe_heat_rate * interval_minutes * 60 * 1e-9
+  borehole_energy_GJ:
+    expression: glhe_heat_rate * interval_minutes * 60 * 1e-9
+    split_sign: true
+  soil_pump_energy_GJ:
+    expression: soil_pump_elec * interval_minutes * 60 * 1e-9
+    split_sign: false
 ```
 
 Here, the rate is in watts, the interval is converted to seconds, and the
 resulting joules are converted to gigajoules. Using `Time.Interval` rather than
 a fixed 3600-second factor supports timestep, hourly, and daily reporting.
 
-The formula is evaluated for every report row. Its signed values are then
-grouped by calendar period:
-- `positive`: sum of positive interval energies;
-- `negative`: absolute sum of negative interval energies;
-- `net`: signed sum (positive plus negative).
+Each formula is evaluated for every report row and grouped by calendar period.
+Set `split_sign: true` to report three columns: `positive`, `negative`
+(absolute magnitude), and `net` (signed sum). Set `split_sign: false` to
+report only one `total` column, which is useful for consumption rates such as
+pump and fan electricity.
 
-The accumulator does not assign a physical meaning to either sign. Check the
-EnergyPlus variable's sign convention against a known operating period before
-interpreting the positive and negative totals as heat injection or extraction.
+The default is `true`, preserving the original string-only configuration
+syntax. The accumulator does not assign a physical meaning to either sign.
+Check the EnergyPlus variable's sign convention before interpreting positive
+and negative totals as heat injection or extraction. All configured formulas
+are printed together in one CSV table.
 
 ## Commands
 

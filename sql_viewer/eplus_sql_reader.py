@@ -6,6 +6,7 @@ import io
 import os
 import re
 import sqlite3
+import sys
 
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -138,7 +139,12 @@ def get_dictionary_indexes(con, config, include_accumulate=False):
             # we have a formula so we must get the dependencies
             variables.extend(get_dependencies(thema))
     if include_accumulate:
-        for expression in config.get("accumulate", {}).values():
+        for definition in config.get("accumulate", {}).values():
+            expression = (
+                definition["expression"]
+                if isinstance(definition, dict)
+                else definition
+            )
             variables.extend(get_dependencies(expression) - {"interval_minutes"})
     variables = list(dict.fromkeys(variables))
     if not variables:
@@ -233,28 +239,33 @@ def fetch_many(con, config,
     return data
 
 
-def accumulate(dates, values, period="month"):
-    """Integrate interval energies by calendar period.
+def accumulate(dates, values, period="month", split_sign=True):
+    """Accumulate interval energies by calendar period.
 
-    Positive and negative values are accumulated separately; negative
-    values are returned as positive magnitudes. ``net`` retains the sign.
+    When split_sign is true, positive and negative values are accumulated
+    separately (negative values as positive magnitudes), alongside their
+    signed net. Otherwise, all values are summed into a single total.
     """
     if period not in ("month", "year"):
         raise ValueError("period must be 'month' or 'year'")
 
-    totals = defaultdict(lambda: {
-        "positive": 0.0,
-        "negative": 0.0,
-        "net": 0.0,
-    })
+    if split_sign:
+        initial = {"positive": 0.0, "negative": 0.0, "net": 0.0}
+    else:
+        initial = {"total": 0.0}
+
+    totals = defaultdict(lambda: initial.copy())
     for date, value in zip(dates, values):
         key = (date.year, date.month) if period == "month" else date.year
         value = float(value)
-        if value > 0:
-            totals[key]["positive"] += value
-        elif value < 0:
-            totals[key]["negative"] += -value
-        totals[key]["net"] += value
+        if split_sign:
+            if value > 0:
+                totals[key]["positive"] += value
+            elif value < 0:
+                totals[key]["negative"] += -value
+            totals[key]["net"] += value
+        else:
+            totals[key]["total"] += value
 
     return [
         {"period": key, **totals[key]}
@@ -273,7 +284,15 @@ def accumulate_variables(db, config, period="month"):
 
     interval_data = data["interval_minutes"]
     results = {}
-    for name, expression in formulas.items():
+    for name, definition in formulas.items():
+        if isinstance(definition, dict):
+            expression = definition["expression"]
+            split_sign = definition.get("split_sign", True)
+        else:
+            # Backward compatibility with the original string-only syntax.
+            expression = definition
+            split_sign = True
+
         dependencies = get_dependencies(expression)
         values_by_name = {}
         dates = None
@@ -281,8 +300,11 @@ def accumulate_variables(db, config, period="month"):
             if variable == "interval_minutes":
                 source = interval_data
             else:
-                definition = config[variable]
-                identifier = (definition["name"], definition["key"])
+                variable_definition = config[variable]
+                identifier = (
+                    variable_definition["name"],
+                    variable_definition["key"],
+                )
                 source = data[identifier]
             if dates is None:
                 dates = source["dates"]
@@ -299,24 +321,64 @@ def accumulate_variables(db, config, period="month"):
                 interval_data["dates"], interval_data["values"]
             )
         ]
-        results[name] = accumulate(
-            period_dates, energy_values, period=period
-        )
+        results[name] = {
+            "split_sign": split_sign,
+            "rows": accumulate(
+                period_dates,
+                energy_values,
+                period=period,
+                split_sign=split_sign,
+            ),
+        }
     return results
 
 
 def print_accumulations(results):
-    """Print accumulated formula results in a csv fashion"""
-    for name, rows in results.items():
-        print("\n" + name)
-        print("Period,Positive,Negative,Net")
-        for row in rows:
-            print(
-                str(row['period']),
-                f",{row['positive']:.3f} "
-                f",{row['negative']:.3f} "
-                f",{row['net']:.3f}"
+    """Print all accumulated formulas as a single CSV table."""
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+
+    columns = {}
+    header = ["Period"]
+    for name, result in results.items():
+        if result["split_sign"]:
+            columns[name] = ("positive", "negative", "net")
+            header.extend(
+                f"{name}_{metric}" for metric in columns[name]
             )
+        else:
+            columns[name] = ("total",)
+            header.append(name)
+
+    writer.writerow(header)
+
+    periods = sorted({
+        row["period"]
+        for result in results.values()
+        for row in result["rows"]
+    })
+
+    for period in periods:
+        if isinstance(period, tuple):
+            period_label = f"{period[0]}-{period[1]:02d}"
+        else:
+            period_label = str(period)
+
+        output_row = [period_label]
+        for name, result in results.items():
+            row = next(
+                (
+                    item for item in result["rows"]
+                    if item["period"] == period
+                ),
+                None,
+            )
+            if row is None:
+                output_row.extend([""] * len(columns[name]))
+            else:
+                output_row.extend(
+                    f"{row[column]:.3f}" for column in columns[name]
+                )
+        writer.writerow(output_row)
 
 
 def filter_hours(dates, values, day_start=None, day_stop=None):
