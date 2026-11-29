@@ -656,7 +656,7 @@ def export_variables_csv_chunk(db, config,
             mode="timestamp",
         )
         for _, thema in config["variables"].items():
-            # on n'applique pas les formules, on peut faire du postprocessing dans emoncms
+            # on n'applique pas les formules, on peut faire du postprocessing ailleurs
             dependencies = thema
             if isinstance(thema, str):
                 dependencies = get_dependencies(thema)
@@ -776,7 +776,7 @@ def main():
 
     if args.accumulate:
         for label, database in databases.items():
-            print("\nDatabase: " + label)
+            print(label)
             print_accumulations(
                 accumulate_variables(database, sql_config, period=args.period)
             )
