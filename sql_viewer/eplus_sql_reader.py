@@ -6,7 +6,6 @@ import io
 import os
 import re
 import sqlite3
-import sys
 
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -241,19 +240,15 @@ def fetch_many(con, config,
 
 def accumulate(dates, values, period="month", split_sign=True):
     """Accumulate interval energies by calendar period.
-
     When split_sign is true, positive and negative values are accumulated
-    separately (negative values as positive magnitudes), alongside their
-    signed net. Otherwise, all values are summed into a single total.
+    separately. Otherwise, all values are summed into a single total.
     """
     if period not in ("month", "year"):
         raise ValueError("period must be 'month' or 'year'")
-
     if split_sign:
-        initial = {"positive": 0.0, "negative": 0.0, "net": 0.0}
+        initial = {"positive": 0.0, "negative": 0.0}
     else:
         initial = {"total": 0.0}
-
     totals = defaultdict(lambda: initial.copy())
     for date, value in zip(dates, values):
         key = (date.year, date.month) if period == "month" else date.year
@@ -263,7 +258,6 @@ def accumulate(dates, values, period="month", split_sign=True):
                 totals[key]["positive"] += value
             elif value < 0:
                 totals[key]["negative"] += -value
-            totals[key]["net"] += value
         else:
             totals[key]["total"] += value
 
@@ -334,36 +328,35 @@ def accumulate_variables(db, config, period="month"):
 
 
 def print_accumulations(results):
-    """Print all accumulated formulas as a single CSV table."""
-    writer = csv.writer(sys.stdout, lineterminator="\n")
-
+    """Print accumulated formulas."""
     columns = {}
-    header = ["Period"]
+    header_tab = f"{'Period':<12}"
     for name, result in results.items():
         if result["split_sign"]:
-            columns[name] = ("positive", "negative", "net")
-            header.extend(
-                f"{name}_{metric}" for metric in columns[name]
+            header_tab += "".join(
+                f"{lib:>14}"
+                for lib in (
+                    f"{name}_{metric}"
+                    for metric in ["tax", "bump"]
+                )
             )
+            columns[name] = ("positive", "negative")
         else:
+            header_tab = f"{header_tab} {name:>14}"
             columns[name] = ("total",)
-            header.append(name)
-
-    writer.writerow(header)
+    print(header_tab)
 
     periods = sorted({
         row["period"]
         for result in results.values()
         for row in result["rows"]
     })
-
     for period in periods:
         if isinstance(period, tuple):
             period_label = f"{period[0]}-{period[1]:02d}"
         else:
             period_label = str(period)
-
-        output_row = [period_label]
+        output_tab = f"{period_label:<12}"
         for name, result in results.items():
             row = next(
                 (
@@ -372,13 +365,11 @@ def print_accumulations(results):
                 ),
                 None,
             )
-            if row is None:
-                output_row.extend([""] * len(columns[name]))
-            else:
-                output_row.extend(
-                    f"{row[column]:.3f}" for column in columns[name]
+            if row is not None:
+                output_tab += "".join(
+                    f"{row[column]:>14.3f}" for column in columns[name]
                 )
-        writer.writerow(output_row)
+        print(output_tab)
 
 
 def filter_hours(dates, values, day_start=None, day_stop=None):

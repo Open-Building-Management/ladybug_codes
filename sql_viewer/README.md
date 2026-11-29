@@ -1,6 +1,6 @@
 # EnergyPlus SQL viewer
 
-This directory contains a small command-line tool to inspect and plot EnergyPlus
+This directory contains a command-line tool to inspect and plot EnergyPlus
 SQLite result files, export selected report variables, compare simulations, and
 integrate power time series into energy totals.
 
@@ -15,10 +15,38 @@ python -m pip install -e .
 The `tzdata` dependency is used by Python's `zoneinfo` module, including on
 Windows installations where the system timezone database may not be available.
 
+Run the script from this directory, or pass the YAML file explicitly with
+`--yml`. It will prompt for one or more SQL files found in the configured `path`.
+
+List available report names and keys:
+
+```bash
+python eplus_sql_reader.py --list
+[?] Choose a file: 
+   2x7x70_lb1.3_S6_P40.sql
+   2x7x70_lb1.3_S6_P40_fcu_DDsizing.sql
+   4x8x70_lb1.3_S6_P40.sql
+ > ideal_heating.sql
+
+[?] Short label for legend: 
+[?] Add another file ? (y/N): 
+Site Outdoor Air Drybulb Temperature               | Environment                              | C         
+Site Outdoor Air Humidity Ratio                    | Environment                              | kgWater/kgDryAir
+Site Outdoor Air Relative Humidity                 | Environment                              | %         
+Zone Air Humidity Ratio                            | RDC                                      |           
+Zone Air Relative Humidity                         | RDC                                      | %               
+Zone Air Temperature                               | RDC                                      | C         
+Zone Air Temperature                               | RPLUS1                                   | C         
+Zone Air Temperature                               | SS                                       | C         
+Zone Ideal Loads Supply Air Total Cooling Rate     | IDEAL_RDC                                | W         
+Zone Ideal Loads Supply Air Total Cooling Rate     | IDEAL_RPLUS1                             | W         
+Zone Ideal Loads Supply Air Total Heating Rate     | IDEAL_RDC                                | W         
+Zone Ideal Loads Supply Air Total Heating Rate     | IDEAL_RPLUS1                             | W    
+```
+
 ## Configuration
 
-Run the script from this directory, or pass the YAML file explicitly with
-`--yml`. The default configuration is `sql.yaml`.
+The default configuration is `sql.yaml`.
 
 - `path`: directory containing EnergyPlus `.sql` files.
 - `colors`: custom colors.
@@ -140,35 +168,6 @@ and negative totals as heat injection or extraction. All configured formulas
 are printed together in one CSV table.
 
 ## Commands
-
-The script prompts for one or more SQL files found in the configured `path`.
-Use `--yml` to select another configuration file.
-
-List available report variables:
-
-```bash
-python eplus_sql_reader.py --list
-[?] Choose a file: 
-   2x7x70_lb1.3_S6_P40.sql
-   2x7x70_lb1.3_S6_P40_fcu_DDsizing.sql
-   4x8x70_lb1.3_S6_P40.sql
- > ideal_heating.sql
-
-[?] Short label for legend: 
-[?] Add another file ? (y/N): 
-Site Outdoor Air Drybulb Temperature               | Environment                              | C         
-Site Outdoor Air Humidity Ratio                    | Environment                              | kgWater/kgDryAir
-Site Outdoor Air Relative Humidity                 | Environment                              | %         
-Zone Air Humidity Ratio                            | RDC                                      |           
-Zone Air Relative Humidity                         | RDC                                      | %               
-Zone Air Temperature                               | RDC                                      | C         
-Zone Air Temperature                               | RPLUS1                                   | C         
-Zone Air Temperature                               | SS                                       | C         
-Zone Ideal Loads Supply Air Total Cooling Rate     | IDEAL_RDC                                | W         
-Zone Ideal Loads Supply Air Total Cooling Rate     | IDEAL_RPLUS1                             | W         
-Zone Ideal Loads Supply Air Total Heating Rate     | IDEAL_RDC                                | W         
-Zone Ideal Loads Supply Air Total Heating Rate     | IDEAL_RPLUS1                             | W    
-```
 
 Explore simulation environments:
 

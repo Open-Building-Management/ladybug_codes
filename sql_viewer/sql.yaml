@@ -13,28 +13,28 @@ environment: "RUN PERIOD"
 # Integrated energy from signed heat-transfer rates (GJ).
 # interval_minutes is provided by the SQL reader from Time.Interval.
 accumulate:
-  borehole_energy_GJ:
+  glhe_GJ:
     expression: glhe_heat_rate * interval_minutes * 60 * 1e-9
     split_sign: true
-  soil_pump_energy_GJ:
+  soil_pump_GJ:
     expression: soil_pump_elec * interval_minutes * 60 * 1e-9
     split_sign: false
-  pac_pump_energy_GJ:
+  pac_pump_GJ:
     expression: pac_pump_elec * interval_minutes * 60 * 1e-9
     split_sign: false
-  zone_pump_energy_GJ:
+  zone_pump_GJ:
     expression: zone_pump_elec * interval_minutes * 60 * 1e-9
     split_sign: false
-  fan_energy_GJ:
+  fan_GJ:
     expression: (fan_rdc_elec + fan_rplus1_elec) * interval_minutes * 60 * 1e-9
     split_sign: false
-  pac_energy_GJ:
+  pac_GJ:
     expression: pac_elec * interval_minutes * 60 * 1e-9
     split_sign: false
-  #ideal_cooling_energy_GJ:
+  #ideal_cooling_GJ:
   #  expression: (idl_cooling_energy_rdc + idl_cooling_energy_rplus1) * interval_minutes * 60 * 1e-9
   #  split_sign: false
-  #ideal_heating_energy_GJ:
+  #ideal_heating_GJ:
   #  expression: (idl_heating_energy_rdc + idl_heating_energy_rplus1) * interval_minutes * 60 * 1e-9
   #  split_sign: false
 
