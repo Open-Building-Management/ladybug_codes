@@ -250,7 +250,7 @@ def fetch_for_accumulate(con, config):
 
 def fetch_many(con, config,
     tz_name="Europe/Paris",
-    mode="human",
+    mode="human"
 ):
     """Fetch several EnergyPlus variables sharing the same dates."""
     indexes = get_dictionary_indexes(con, config)

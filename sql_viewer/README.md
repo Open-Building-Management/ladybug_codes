@@ -111,9 +111,9 @@ fan_rplus1_elec:
 ### Variables
 
 The following yaml creates a graph with 3 subplots.
-- The first subplot will render 2 curves of temperature (indoor and outdoor)
-- The second one will calculate the COP
-- The third will show cumulative stack of the auxiliary powers, as the pattern `stack`
+- The first subplot renders 2 curves of temperature (indoor and outdoor)
+- The second one calculates the COP
+- The third shows cumulative stack of the auxiliary powers, as the pattern `stack`
   is used in the key name
 
 ```yaml
@@ -156,16 +156,11 @@ resulting joules are converted to gigajoules. Using `Time.Interval` rather than
 a fixed 3600-second factor supports timestep, hourly, and daily reporting.
 
 Each formula is evaluated for every report row and grouped by calendar period.
-Set `split_sign: true` to report three columns: `positive`, `negative`
-(absolute magnitude), and `net` (signed sum). Set `split_sign: false` to
-report only one `total` column, which is useful for consumption rates such as
+- Set `split_sign: true` to report two columns: `positive`, `negative`.
+- Set `split_sign: false` to report only one `total` column, which is useful for consumption rates such as
 pump and fan electricity.
+- The default is `false`. 
 
-The default is `true`, preserving the original string-only configuration
-syntax. The accumulator does not assign a physical meaning to either sign.
-Check the EnergyPlus variable's sign convention before interpreting positive
-and negative totals as heat injection or extraction. All configured formulas
-are printed together in one CSV table.
 
 ## Commands
 
@@ -173,6 +168,12 @@ Explore simulation environments:
 
 ```bash
 python eplus_sql_reader.py --explore
+```
+
+List all tables:
+
+```bash
+python eplus_sql_reader.py --list_tables
 ```
 
 Inspect a SQL table schema:
@@ -217,6 +218,3 @@ python eplus_sql_reader.py --yml path/to/sql.yaml --accumulate --period month
 - The selected `environment` is applied to SQL queries, so design-day
   environments are not mixed with the run period.
 - Accumulation uses `Time.Interval`; it does not assume a one-hour interval.
-- EnergyPlus timestamps mark the end of each reporting interval; monthly and yearly grouping uses the interval start, so the final interval at a month boundary is assigned to the month it belongs to.
-- The current reader loads selected series into memory for plotting and
-  accumulation. Very large databases may therefore require substantial memory.
