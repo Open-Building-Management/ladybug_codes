@@ -404,6 +404,8 @@ def print_accumulations(results):
                 output_tab += "".join(
                     f"{row[column]:>14.3f}" for column in columns[name]
                 )
+            else:
+                output_tab += f"{'':>14}" * len(columns[name])
         print(output_tab)
 
 
