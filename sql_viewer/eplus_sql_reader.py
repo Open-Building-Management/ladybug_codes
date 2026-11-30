@@ -20,6 +20,7 @@ import yaml
 
 from idfhub.ast_utils import get_dependencies, eval_expr
 
+INTERVAL_MINUTES = "interval_minutes"
 
 class CheckForFiles:
     """Recherche fichiers suivant extension"""
@@ -82,6 +83,20 @@ def table_info(db, table_name):
         ).fetchall()
 
 
+def list_table_names(db):
+    """List table names."""
+    with sqlite3.connect(db) as con:
+        return [
+            row[0]
+            for row in con.execute("""
+                SELECT name
+                FROM sqlite_master
+                WHERE type = 'table'
+                ORDER BY name;
+            """)
+        ]
+
+
 def energyplus_date(y, mo, d, h, mi,
     tz_name="Europe/Paris",
     mode="human"
@@ -130,28 +145,33 @@ def fetch(con, name, key, config):
 def get_dictionary_indexes(con, config, include_accumulate=False):
     """Return dictionary indexes for requested variables."""
     variables = []
-    for thema in config.get("variables", {}).values():
-        if isinstance(thema, list):
-            for variable in thema:
-                variables.append(variable)
-        if isinstance(thema, str):
-            # we have a formula so we must get the dependencies
-            variables.extend(get_dependencies(thema))
+    # 2 options:
+    # - soit on accumule des variables pour des bilans énergétiques
+    # - soit on produit des graphiques
+    # on ne fait jamais les 2 en même temps
     if include_accumulate:
         for definition in config.get("accumulate", {}).values():
-            expression = (
-                definition["expression"]
-                if isinstance(definition, dict)
-                else definition
-            )
-            variables.extend(get_dependencies(expression) - {"interval_minutes"})
+            if not isinstance(definition, dict):
+                continue
+            if "expression" not in definition:
+                continue
+            expression = definition["expression"]
+            variables.extend(get_dependencies(expression) - {INTERVAL_MINUTES})
+    else:
+        for thema in config.get("variables", {}).values():
+            if isinstance(thema, list):
+                for variable in thema:
+                    variables.append(variable)
+            if isinstance(thema, str):
+                # we have a formula so we must get the dependencies
+                variables.extend(get_dependencies(thema))
     variables = list(dict.fromkeys(variables))
     if not variables:
         return {}
     conditions = []
     params = []
     for variable in variables:
-        if variable == "interval_minutes":
+        if variable == INTERVAL_MINUTES:
             continue
         conditions.append(
             "(Name = ? AND KeyValue = ?)"
@@ -175,15 +195,65 @@ def get_dictionary_indexes(con, config, include_accumulate=False):
     }
 
 
+def fetch_for_accumulate(con, config):
+    """specific fetch for accumulation"""
+    indexes = get_dictionary_indexes(
+        con, config, include_accumulate=True
+    )
+    if not indexes:
+        return {}
+    index_to_variable = {
+        index: variable
+        for variable, index in indexes.items()
+    }
+    placeholders = ", ".join(
+        "?" for _ in index_to_variable
+    )
+    query = f"""
+        SELECT
+            r.TimeIndex,
+            t.Year,
+            t.Month,
+            t.Interval,
+            r.ReportDataDictionaryIndex,
+            r.Value
+        FROM ReportData r
+        JOIN Time t
+            ON r.TimeIndex = t.TimeIndex
+        JOIN EnvironmentPeriods e
+            ON t.EnvironmentPeriodIndex =
+               e.EnvironmentPeriodIndex
+        WHERE r.ReportDataDictionaryIndex IN ({placeholders})
+          AND e.EnvironmentName = ?
+        ORDER BY r.TimeIndex
+    """
+    params = list(index_to_variable)
+    params.append(config["environment"])
+    rows = con.execute(query, params).fetchall()
+    data = {
+        variable: {
+            "months": [],
+            "years": [],
+            "values": [],
+            INTERVAL_MINUTES: [],
+        }
+        for variable in indexes
+    }
+    for _, y, mo, interval, dict_index, value in rows:
+        variable = index_to_variable[dict_index]
+        data[variable]["years"].append(y)
+        data[variable]["months"].append(mo)
+        data[variable][INTERVAL_MINUTES].append(interval)
+        data[variable]["values"].append(value)
+    return data
+
+
 def fetch_many(con, config,
     tz_name="Europe/Paris",
     mode="human",
-    include_accumulate=False,
 ):
     """Fetch several EnergyPlus variables sharing the same dates."""
-    indexes = get_dictionary_indexes(
-        con, config, include_accumulate=include_accumulate
-    )
+    indexes = get_dictionary_indexes(con, config)
     if not indexes:
         return {}
     index_to_variable = {
@@ -201,7 +271,6 @@ def fetch_many(con, config,
             t.Day,
             t.Hour,
             t.Minute,
-            t.Interval,
             r.ReportDataDictionaryIndex,
             r.Value
         FROM ReportData r
@@ -224,105 +293,71 @@ def fetch_many(con, config,
         }
         for variable in indexes
     }
-    data["interval_minutes"] = {"dates": [], "values": []}
-    previous_time_index = None
-    for time_index, y, mo, d, h, mi, interval, dict_index, value in rows:
+    for _, y, mo, d, h, mi, dict_index, value in rows:
         dt = energyplus_date(y, mo, d, h, mi, tz_name=tz_name, mode=mode)
-        if time_index != previous_time_index:
-            data["interval_minutes"]["dates"].append(dt)
-            data["interval_minutes"]["values"].append(interval)
-            previous_time_index = time_index
         variable = index_to_variable[dict_index]
         data[variable]["dates"].append(dt)
         data[variable]["values"].append(value)
     return data
 
 
-def accumulate(dates, values, period="month", split_sign=True):
-    """Accumulate interval energies by calendar period.
-    When split_sign is true, positive and negative values are accumulated
-    separately. Otherwise, all values are summed into a single total.
-    """
+def accumulator(db, config, period="month"):
+    """Accumulator engine"""
     if period not in ("month", "year"):
         raise ValueError("period must be 'month' or 'year'")
-    if split_sign:
-        initial = {"positive": 0.0, "negative": 0.0}
-    else:
-        initial = {"total": 0.0}
-    totals = defaultdict(lambda: initial.copy())
-    for date, value in zip(dates, values):
-        key = (date.year, date.month) if period == "month" else date.year
-        value = float(value)
-        if split_sign:
-            if value > 0:
-                totals[key]["positive"] += value
-            elif value < 0:
-                totals[key]["negative"] += -value
-        else:
-            totals[key]["total"] += value
-
-    return [
-        {"period": key, **totals[key]}
-        for key in sorted(totals)
-    ]
-
-
-def accumulate_variables(db, config, period="month"):
-    """Evaluate YAML accumulation formulas and aggregate their energies."""
     formulas = config.get("accumulate", {})
     if not formulas:
         return {}
-
     with sqlite3.connect(db) as con:
-        data = fetch_many(con, config, include_accumulate=True)
-
-    interval_data = data["interval_minutes"]
+        data = fetch_for_accumulate(con, config)
     results = {}
+    initial = {"positive": 0.0, "negative": 0.0, "total": 0.0}
     for name, definition in formulas.items():
-        if isinstance(definition, dict):
-            expression = definition["expression"]
-            split_sign = definition.get("split_sign", True)
-        else:
-            # Backward compatibility with the original string-only syntax.
-            expression = definition
-            split_sign = True
-
-        dependencies = get_dependencies(expression)
-        values_by_name = {}
-        dates = None
-        for variable in dependencies:
-            if variable == "interval_minutes":
-                source = interval_data
-            else:
-                variable_definition = config[variable]
-                identifier = (
-                    variable_definition["name"],
-                    variable_definition["key"],
-                )
-                source = data[identifier]
-            if dates is None:
-                dates = source["dates"]
-            values_by_name[variable] = np.asarray(source["values"])
-
-        if dates is None:
+        if not isinstance(definition, dict):
             continue
-        energy_values = eval_expr(expression, values_by_name)
-        # EnergyPlus timestamps mark interval ends; group by interval start
-        # so the final interval of a month remains in that month.
-        period_dates = [
-            date - timedelta(minutes=minutes)
-            for date, minutes in zip(
-                interval_data["dates"], interval_data["values"]
+        values_by_name = {}
+        months = None
+        years = None
+        expression = definition["expression"]
+        split_sign = definition.get("split_sign", False)
+        dependencies = get_dependencies(expression)
+        for variable in dependencies:
+            if variable == INTERVAL_MINUTES:
+                continue
+            identifier = (
+                config[variable]["name"],
+                config[variable]["key"],
             )
-        ]
+            source = data[identifier]
+            if months is None:
+                months = source["months"]
+            if years is None:
+                years = source["years"]
+            if INTERVAL_MINUTES not in values_by_name:
+                values_by_name[INTERVAL_MINUTES] = np.asarray(
+                    source[INTERVAL_MINUTES]
+                )
+            values_by_name[variable] = np.asarray(
+                source["values"]
+            )
+        computed = eval_expr(expression, values_by_name)
+        totals = defaultdict(initial.copy)
+        for month, year, value in zip(months, years, computed):
+            key = (year, month) if period == "month" else year
+            value = float(value)
+            if split_sign:
+                if value > 0:
+                    totals[key]["positive"] += value
+                elif value < 0:
+                    totals[key]["negative"] += -value
+            else:
+                totals[key]["total"] += value
         results[name] = {
             "split_sign": split_sign,
-            "rows": accumulate(
-                period_dates,
-                energy_values,
-                period=period,
-                split_sign=split_sign,
-            ),
+            "rows": [
+                {"period": key, **totals[key]}
+                for key in sorted(totals)
+            ]
         }
     return results
 
@@ -706,6 +741,7 @@ def main():
     """main"""
     parser = argparse.ArgumentParser()
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--list_tables", action="store_true")
     parser.add_argument("--plot", action="store_true")
     parser.add_argument("--explore", action="store_true")
     parser.add_argument("--csv", action="store_true")
@@ -757,6 +793,11 @@ def main():
             list_variables(database)
         return
 
+    if args.list_tables:
+        for database in databases.values():
+            print(list_table_names(database))
+        return
+
     if args.table_info:
         print(args.table_info)
         for database in databases.values():
@@ -778,7 +819,7 @@ def main():
         for label, database in databases.items():
             print(label)
             print_accumulations(
-                accumulate_variables(database, sql_config, period=args.period)
+                accumulator(database, sql_config, period=args.period)
             )
         return
 
