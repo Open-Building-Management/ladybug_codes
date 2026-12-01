@@ -20,6 +20,7 @@ import yaml
 
 from idfhub.ast_utils import get_dependencies, eval_expr
 
+INTERVAL_MINUTES = "interval_minutes"
 
 class CheckForFiles:
     """Recherche fichiers suivant extension"""
@@ -82,6 +83,20 @@ def table_info(db, table_name):
         ).fetchall()
 
 
+def list_table_names(db):
+    """List table names."""
+    with sqlite3.connect(db) as con:
+        return [
+            row[0]
+            for row in con.execute("""
+                SELECT name
+                FROM sqlite_master
+                WHERE type = 'table'
+                ORDER BY name;
+            """)
+        ]
+
+
 def energyplus_date(y, mo, d, h, mi,
     tz_name="Europe/Paris",
     mode="human"
@@ -127,21 +142,37 @@ def fetch(con, name, key, config):
     return dates, values
 
 
-def get_dictionary_indexes(con, config):
+def get_dictionary_indexes(con, config, accumulate=False):
     """Return dictionary indexes for requested variables."""
-    if "variables" not in config:
-        return {}
     variables = []
-    for thema in config["variables"].values():
-        if isinstance(thema, list):
-            for variable in thema:
-                variables.append(variable)
-        if isinstance(thema, str):
-            # we have a formula so we must get the dependencies
-            variables.extend(get_dependencies(thema))
+    # 2 options:
+    # - soit on accumule des variables pour des bilans énergétiques
+    # - soit on produit des graphiques
+    # on ne fait jamais les 2 en même temps
+    if accumulate:
+        for definition in config.get("accumulate", {}).values():
+            if not isinstance(definition, dict):
+                continue
+            if "expression" not in definition:
+                continue
+            expression = definition["expression"]
+            variables.extend(get_dependencies(expression) - {INTERVAL_MINUTES})
+    else:
+        for thema in config.get("variables", {}).values():
+            if isinstance(thema, list):
+                for variable in thema:
+                    variables.append(variable)
+            if isinstance(thema, str):
+                # we have a formula so we must get the dependencies
+                variables.extend(get_dependencies(thema))
+    variables = list(dict.fromkeys(variables))
+    if not variables:
+        return {}
     conditions = []
     params = []
     for variable in variables:
+        if variable == INTERVAL_MINUTES:
+            continue
         conditions.append(
             "(Name = ? AND KeyValue = ?)"
         )
@@ -162,6 +193,61 @@ def get_dictionary_indexes(con, config):
         (name, key): index
         for index, name, key in rows
     }
+
+
+def fetch_for_accumulate(con, config):
+    """specific fetch for accumulation"""
+    indexes = get_dictionary_indexes(
+        con, config, accumulate=True
+    )
+    if not indexes:
+        return {}
+    index_to_variable = {
+        index: variable
+        for variable, index in indexes.items()
+    }
+    placeholders = ", ".join(
+        "?" for _ in index_to_variable
+    )
+    query = f"""
+        SELECT
+            r.TimeIndex,
+            t.Year,
+            t.Month,
+            t.Interval,
+            r.ReportDataDictionaryIndex,
+            r.Value
+        FROM ReportData r
+        JOIN Time t
+            ON r.TimeIndex = t.TimeIndex
+        JOIN EnvironmentPeriods e
+            ON t.EnvironmentPeriodIndex =
+               e.EnvironmentPeriodIndex
+        WHERE r.ReportDataDictionaryIndex IN ({placeholders})
+          AND e.EnvironmentName = ?
+        ORDER BY r.TimeIndex
+    """
+    params = list(index_to_variable)
+    params.append(config["environment"])
+    rows = con.execute(query, params).fetchall()
+    data = {
+        variable: {
+            "time_index": [],
+            "months": [],
+            "years": [],
+            "values": [],
+            INTERVAL_MINUTES: [],
+        }
+        for variable in indexes
+    }
+    for ti, y, mo, interval, dict_index, value in rows:
+        variable = index_to_variable[dict_index]
+        data[variable]["time_index"].append(ti)
+        data[variable]["years"].append(y)
+        data[variable]["months"].append(mo)
+        data[variable][INTERVAL_MINUTES].append(interval)
+        data[variable]["values"].append(value)
+    return data
 
 
 def fetch_many(con, config,
@@ -217,6 +303,135 @@ def fetch_many(con, config,
     return data
 
 
+def composite_key(config, variable, label=False):
+    """return tuple (report name, key)"""
+    name = config[variable]["name"]
+    key = config[variable]["key"]
+    if label:
+        label = config[variable].get(
+            "label",
+            f"{name} — {key}",
+        )
+        return (name, key), label
+    return (name, key)
+
+
+def accumulator(db, config, period="month"):
+    """Accumulator engine"""
+    if period not in ("month", "year"):
+        raise ValueError("period must be 'month' or 'year'")
+    formulas = config.get("accumulate", {})
+    if not formulas:
+        return {}
+    with sqlite3.connect(db) as con:
+        data = fetch_for_accumulate(con, config)
+    results = {}
+    initial = {"positive": 0.0, "negative": 0.0, "total": 0.0}
+    for name, definition in formulas.items():
+        if not isinstance(definition, dict):
+            continue
+        values_by_name = {}
+        months = None
+        years = None
+        time_index = None
+        if "expression" not in definition:
+            continue
+        expression = definition["expression"]
+        split_sign = definition.get("split_sign", False)
+        dependencies = get_dependencies(expression)
+        for variable in dependencies:
+            if variable == INTERVAL_MINUTES:
+                continue
+            source = data[composite_key(config, variable)]
+            if time_index is None:
+                time_index = source["time_index"]
+            elif not np.array_equal(time_index, source["time_index"]):
+                raise ValueError(
+                    f"Incompatible time intervals in accumulation '{name}': "
+                    f"{variable}"
+                )
+            if months is None:
+                months = source["months"]
+            if years is None:
+                years = source["years"]
+            if INTERVAL_MINUTES not in values_by_name:
+                values_by_name[INTERVAL_MINUTES] = np.asarray(
+                    source[INTERVAL_MINUTES]
+                )
+            values_by_name[variable] = np.asarray(
+                source["values"]
+            )
+        computed = eval_expr(expression, values_by_name)
+        totals = defaultdict(initial.copy)
+        for month, year, value in zip(months, years, computed):
+            key = (year, month) if period == "month" else year
+            value = float(value)
+            if split_sign:
+                if value > 0:
+                    totals[key]["positive"] += value
+                elif value < 0:
+                    totals[key]["negative"] += -value
+            else:
+                totals[key]["total"] += value
+        results[name] = {
+            "split_sign": split_sign,
+            "rows": [
+                {"period": key, **totals[key]}
+                for key in sorted(totals)
+            ]
+        }
+    return results
+
+
+def print_accumulations(results):
+    """Print accumulated formulas."""
+    columns = {}
+    # column width
+    c_w = max(len(name) for name in results) + 5
+    header_tab = f"{'Period':<12}"
+    for name, result in results.items():
+        if result["split_sign"]:
+            header_tab += "".join(
+                f"{lib:>{c_w}}"
+                for lib in (
+                    f"{name}_{metric}"
+                    for metric in ["tax", "bump"]
+                )
+            )
+            columns[name] = ("positive", "negative")
+        else:
+            header_tab = f"{header_tab}{name:>{c_w}}"
+            columns[name] = ("total",)
+    print(header_tab)
+
+    periods = sorted({
+        row["period"]
+        for result in results.values()
+        for row in result["rows"]
+    })
+    for period in periods:
+        if isinstance(period, tuple):
+            period_label = f"{period[0]}-{period[1]:02d}"
+        else:
+            period_label = str(period)
+        output_tab = f"{period_label:<12}"
+        for name, result in results.items():
+            row = next(
+                (
+                    item for item in result["rows"]
+                    if item["period"] == period
+                ),
+                None,
+            )
+            if row is not None:
+                output_tab += "".join(
+                    f"{row[column]:>{c_w}.3f}" for column in columns[name]
+                )
+            else:
+                output_tab += f"{'':>{c_w}}" * len(columns[name])
+        print(output_tab)
+
+
 def filter_hours(dates, values, day_start=None, day_stop=None):
     """Filter time series to keep only data within the specified hours."""
     if day_start is None and day_stop is None:
@@ -267,9 +482,7 @@ def multidb_plot_variables(dbs: dict[str, str], config: dict):
                 values_by_name: dict[str, dict] = {db_name: {} for db_name in cons}
                 dates: list = []
                 for variable in dependencies:
-                    name = config[variable]["name"]
-                    key = config[variable]["key"]
-                    identifier = (name, key)
+                    identifier = composite_key(config, variable)
                     for db_name in cons:
                         if not dates:
                             dates = datas[db_name][identifier]["dates"]
@@ -285,9 +498,7 @@ def multidb_plot_variables(dbs: dict[str, str], config: dict):
                     ax[i].plot(dates, values, label=db_name, color=color)
             elif isinstance(thema, list):
                 for variable in thema:
-                    name = config[variable]["name"]
-                    key = config[variable]["key"]
-                    identifier = (name, key)
+                    identifier = composite_key(config, variable)
                     for db_name in cons:
                         dates = datas[db_name][identifier]["dates"]
                         values = datas[db_name][identifier]["values"]
@@ -378,9 +589,7 @@ def plot_variables(db, config, overlay_years=True):
                 values_by_name = {}
                 dates = []
                 for variable in variables:
-                    name = config[variable]["name"]
-                    key = config[variable]["key"]
-                    identifier = (name, key)
+                    identifier = composite_key(config, variable)
                     if not dates:
                         dates = data[identifier]["dates"]
                     values_by_name[variable] = np.array(
@@ -403,17 +612,13 @@ def plot_variables(db, config, overlay_years=True):
                 for variable in thema:
                     if not first_variable:
                         first_variable = variable
-                    name = config[variable]["name"]
-                    key = config[variable]["key"]
-                    label = config[variable].get(
-                        "label",
-                        f"{name} — {key}",
+                    identifiers[variable], labels[variable] = composite_key(
+                        config, variable, label=True
                     )
-                    labels[variable] = label
-                    identifiers[variable] = (name, key)
                 if "stack" in thema_name:
                     values = [
-                        data[identifiers[variable]]["values"] for variable in thema
+                        data[identifiers[variable]]["values"]
+                        for variable in thema
                     ]
                     ax[i].stackplot(
                         data[identifiers[first_variable]]["dates"],
@@ -501,21 +706,19 @@ def export_variables_csv_chunk(db, config,
             mode="timestamp",
         )
         for _, thema in config["variables"].items():
-            # on n'applique pas les formules, on peut faire du postprocessing dans emoncms
+            # on n'applique pas les formules, on peut faire du postprocessing ailleurs
             dependencies = thema
             if isinstance(thema, str):
                 dependencies = get_dependencies(thema)
             for variable in dependencies:
-                name = config[variable]["name"]
-                key = config[variable]["key"]
-                identifier = (name, key)
+                identifier = composite_key(config, variable)
                 # Export in chunks.
                 chunk_index = 1
                 current_size = 0
                 try:
                     csvfile, writer = open_chunk(
                         output_dir,
-                        safe_filename(name),
+                        safe_filename(identifier[0]),
                         chunk_index,
                     )
                     current_size = 0
@@ -536,7 +739,7 @@ def export_variables_csv_chunk(db, config,
                             chunk_index += 1
                             csvfile, writer = open_chunk(
                                 output_dir,
-                                safe_filename(name),
+                                safe_filename(identifier[0]),
                                 chunk_index,
                             )
                             current_size = 0
@@ -551,9 +754,12 @@ def main():
     """main"""
     parser = argparse.ArgumentParser()
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--list_tables", action="store_true")
     parser.add_argument("--plot", action="store_true")
     parser.add_argument("--explore", action="store_true")
     parser.add_argument("--csv", action="store_true")
+    parser.add_argument("--accumulate", action="store_true")
+    parser.add_argument("--period", choices=("month", "year"), default="month")
     parser.add_argument("--yml", default="sql.yaml")
     parser.add_argument("--tz", default="Europe/Paris")
     parser.add_argument("--mb", default=2)
@@ -600,6 +806,11 @@ def main():
             list_variables(database)
         return
 
+    if args.list_tables:
+        for database in databases.values():
+            print(list_table_names(database))
+        return
+
     if args.table_info:
         print(args.table_info)
         for database in databases.values():
@@ -614,6 +825,14 @@ def main():
                 sql_config,
                 tz_name=args.tz,
                 max_size_mb=args.mb
+            )
+        return
+
+    if args.accumulate:
+        for label, database in databases.items():
+            print(label)
+            print_accumulations(
+                accumulator(database, sql_config, period=args.period)
             )
         return
 
