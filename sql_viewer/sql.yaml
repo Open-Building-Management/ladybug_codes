@@ -10,8 +10,6 @@ colors:
 
 environment: "RUN PERIOD"
 
-# Integrated energy from signed heat-transfer rates (GJ).
-# interval_minutes is provided by the SQL reader from Time.Interval.
 accumulate:
   glhe_GJ:
     expression: glhe_heat_rate * interval_minutes * 60 * 1e-9
