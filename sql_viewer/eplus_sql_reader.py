@@ -142,14 +142,14 @@ def fetch(con, name, key, config):
     return dates, values
 
 
-def get_dictionary_indexes(con, config, include_accumulate=False):
+def get_dictionary_indexes(con, config, accumulate=False):
     """Return dictionary indexes for requested variables."""
     variables = []
     # 2 options:
     # - soit on accumule des variables pour des bilans énergétiques
     # - soit on produit des graphiques
     # on ne fait jamais les 2 en même temps
-    if include_accumulate:
+    if accumulate:
         for definition in config.get("accumulate", {}).values():
             if not isinstance(definition, dict):
                 continue
@@ -198,7 +198,7 @@ def get_dictionary_indexes(con, config, include_accumulate=False):
 def fetch_for_accumulate(con, config):
     """specific fetch for accumulation"""
     indexes = get_dictionary_indexes(
-        con, config, include_accumulate=True
+        con, config, accumulate=True
     )
     if not indexes:
         return {}
@@ -232,6 +232,7 @@ def fetch_for_accumulate(con, config):
     rows = con.execute(query, params).fetchall()
     data = {
         variable: {
+            "time_index": [],
             "months": [],
             "years": [],
             "values": [],
@@ -239,8 +240,9 @@ def fetch_for_accumulate(con, config):
         }
         for variable in indexes
     }
-    for _, y, mo, interval, dict_index, value in rows:
+    for ti, y, mo, interval, dict_index, value in rows:
         variable = index_to_variable[dict_index]
+        data[variable]["time_index"].append(ti)
         data[variable]["years"].append(y)
         data[variable]["months"].append(mo)
         data[variable][INTERVAL_MINUTES].append(interval)
@@ -301,6 +303,19 @@ def fetch_many(con, config,
     return data
 
 
+def composite_key(config, variable, label=False):
+    """return tuple (report name, key)"""
+    name = config[variable]["name"]
+    key = config[variable]["key"]
+    if label:
+        label = config[variable].get(
+            "label",
+            f"{name} — {key}",
+        )
+        return (name, key), label
+    return (name, key)
+
+
 def accumulator(db, config, period="month"):
     """Accumulator engine"""
     if period not in ("month", "year"):
@@ -318,17 +333,21 @@ def accumulator(db, config, period="month"):
         values_by_name = {}
         months = None
         years = None
+        time_index = None
         expression = definition["expression"]
         split_sign = definition.get("split_sign", False)
         dependencies = get_dependencies(expression)
         for variable in dependencies:
             if variable == INTERVAL_MINUTES:
                 continue
-            identifier = (
-                config[variable]["name"],
-                config[variable]["key"],
-            )
-            source = data[identifier]
+            source = data[composite_key(config, variable)]
+            if time_index is None:
+                time_index = source["time_index"]
+            elif not np.array_equal(time_index, source["time_index"]):
+                raise ValueError(
+                    f"Incompatible time intervals in accumulation '{name}': "
+                    f"{variable}"
+                )
             if months is None:
                 months = source["months"]
             if years is None:
@@ -459,9 +478,7 @@ def multidb_plot_variables(dbs: dict[str, str], config: dict):
                 values_by_name: dict[str, dict] = {db_name: {} for db_name in cons}
                 dates: list = []
                 for variable in dependencies:
-                    name = config[variable]["name"]
-                    key = config[variable]["key"]
-                    identifier = (name, key)
+                    identifier = composite_key(config, variable)
                     for db_name in cons:
                         if not dates:
                             dates = datas[db_name][identifier]["dates"]
@@ -477,9 +494,7 @@ def multidb_plot_variables(dbs: dict[str, str], config: dict):
                     ax[i].plot(dates, values, label=db_name, color=color)
             elif isinstance(thema, list):
                 for variable in thema:
-                    name = config[variable]["name"]
-                    key = config[variable]["key"]
-                    identifier = (name, key)
+                    identifier = composite_key(config, variable)
                     for db_name in cons:
                         dates = datas[db_name][identifier]["dates"]
                         values = datas[db_name][identifier]["values"]
@@ -570,9 +585,7 @@ def plot_variables(db, config, overlay_years=True):
                 values_by_name = {}
                 dates = []
                 for variable in variables:
-                    name = config[variable]["name"]
-                    key = config[variable]["key"]
-                    identifier = (name, key)
+                    identifier = composite_key(config, variable)
                     if not dates:
                         dates = data[identifier]["dates"]
                     values_by_name[variable] = np.array(
@@ -595,17 +608,13 @@ def plot_variables(db, config, overlay_years=True):
                 for variable in thema:
                     if not first_variable:
                         first_variable = variable
-                    name = config[variable]["name"]
-                    key = config[variable]["key"]
-                    label = config[variable].get(
-                        "label",
-                        f"{name} — {key}",
+                    identifiers[variable], labels[variable] = composite_key(
+                        config, variable, label=True
                     )
-                    labels[variable] = label
-                    identifiers[variable] = (name, key)
                 if "stack" in thema_name:
                     values = [
-                        data[identifiers[variable]]["values"] for variable in thema
+                        data[identifiers[variable]]["values"]
+                        for variable in thema
                     ]
                     ax[i].stackplot(
                         data[identifiers[first_variable]]["dates"],
@@ -698,16 +707,14 @@ def export_variables_csv_chunk(db, config,
             if isinstance(thema, str):
                 dependencies = get_dependencies(thema)
             for variable in dependencies:
-                name = config[variable]["name"]
-                key = config[variable]["key"]
-                identifier = (name, key)
+                identifier = composite_key(config, variable)
                 # Export in chunks.
                 chunk_index = 1
                 current_size = 0
                 try:
                     csvfile, writer = open_chunk(
                         output_dir,
-                        safe_filename(name),
+                        safe_filename(identifier[0]),
                         chunk_index,
                     )
                     current_size = 0
@@ -728,7 +735,7 @@ def export_variables_csv_chunk(db, config,
                             chunk_index += 1
                             csvfile, writer = open_chunk(
                                 output_dir,
-                                safe_filename(name),
+                                safe_filename(identifier[0]),
                                 chunk_index,
                             )
                             current_size = 0
