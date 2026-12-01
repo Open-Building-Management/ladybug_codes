@@ -334,6 +334,8 @@ def accumulator(db, config, period="month"):
         months = None
         years = None
         time_index = None
+        if "expression" not in definition:
+            continue
         expression = definition["expression"]
         split_sign = definition.get("split_sign", False)
         dependencies = get_dependencies(expression)
@@ -384,11 +386,13 @@ def accumulator(db, config, period="month"):
 def print_accumulations(results):
     """Print accumulated formulas."""
     columns = {}
+    # column width
+    c_w = max(len(name) for name in results) + 5
     header_tab = f"{'Period':<12}"
     for name, result in results.items():
         if result["split_sign"]:
             header_tab += "".join(
-                f"{lib:>14}"
+                f"{lib:>{c_w}}"
                 for lib in (
                     f"{name}_{metric}"
                     for metric in ["tax", "bump"]
@@ -396,7 +400,7 @@ def print_accumulations(results):
             )
             columns[name] = ("positive", "negative")
         else:
-            header_tab = f"{header_tab} {name:>14}"
+            header_tab = f"{header_tab}{name:>{c_w}}"
             columns[name] = ("total",)
     print(header_tab)
 
@@ -421,10 +425,10 @@ def print_accumulations(results):
             )
             if row is not None:
                 output_tab += "".join(
-                    f"{row[column]:>14.3f}" for column in columns[name]
+                    f"{row[column]:>{c_w}.3f}" for column in columns[name]
                 )
             else:
-                output_tab += f"{'':>14}" * len(columns[name])
+                output_tab += f"{'':>{c_w}}" * len(columns[name])
         print(output_tab)
 
 
