@@ -41,11 +41,12 @@ from idfhub.common import (
     CONF, ZONES, LOOPS, AIRLOOPS,
     EQUIPMENTS,
     SCHEDULES,
-    RUN_PERIOD
+    RUN_PERIOD,
+    STD_FREQUENCY, SPC_FREQUENCY
 )
 
 from idfhub.hvac24_1_0 import (
-    get_report_frequencies, output_variable,
+    output_variable,
     loops, equipments, kits, controllers,
     schedule_typelimits,
     resolve_side,
@@ -279,9 +280,8 @@ def basic_zone_sizing(zone_name: str):
 
 def setup_output_variables():
     """configure output variables"""
-    frequency, spc_frequency = get_report_frequencies()
-    spc_out = Outputs(spc_frequency)
-    std_out = Outputs(frequency)
+    spc_out = Outputs(SPC_FREQUENCY)
+    std_out = Outputs(STD_FREQUENCY)
     # meteo - target is *
     std_out.add_variable("Site Outdoor Air Drybulb Temperature")
     std_out.add_variable("Site Outdoor Air Humidity Ratio")

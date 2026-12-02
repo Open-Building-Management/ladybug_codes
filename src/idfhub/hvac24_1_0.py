@@ -54,7 +54,7 @@ from idfhub.idf_autocomplete.v24_1_0.idf_types_short import (
     ZonecontrolThermostatType,
 )
 
-from idfhub.common import get_logger, idf, CONF, SCHEDULES
+from idfhub.common import get_logger, idf, CONF, SCHEDULES, STD_FREQUENCY
 
 LOGGER = get_logger()
 BYPASS = "bypass"
@@ -68,33 +68,17 @@ if not idf:
     sys.exit()
 
 
-def get_report_frequencies():
-    """get report frequencies"""
-    runperiod = idf.getobject(
-        RunperiodMeta.idf_name,
-        "run period"
-    )
-    frequency = spc_frequency = "Timestep"
-    nb_years = runperiod["End_Year"] - runperiod["Begin_Year"]
-    if nb_years >= 10:
-        spc_frequency = "Daily"
-    if "force_frequency" in CONF:
-        frequency = spc_frequency = CONF["force_frequency"]
-    return frequency, spc_frequency
-
-
 def output_variable(
     variable_name,
     key="*"
 ):
     """add a variable to the ep output"""
-    frequency, _ = get_report_frequencies()
     OutputVariable(
         idf,
         **OutputVariableType(
             Key_Value=key,
             Variable_Name=variable_name,
-            Reporting_Frequency=frequency
+            Reporting_Frequency=STD_FREQUENCY
         )
     )
 
