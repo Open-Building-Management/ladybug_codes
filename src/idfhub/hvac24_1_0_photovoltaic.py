@@ -6,7 +6,6 @@ from idfhub.idf_autocomplete.v24_1_0.idf_helpers_short import (
     ZoneMeta,
     ElectricloadcenterGenerators,
     ElectricloadcenterDistribution,
-    OutputVariable,
     OutputMeterCumulative,
     ShadingBuildingDetailed
 )
@@ -16,12 +15,12 @@ from idfhub.idf_autocomplete.v24_1_0.idf_types_short import (
     GeneratorPhotovoltaicType,
     ElectricloadcenterGeneratorsType,
     ElectricloadcenterDistributionType,
-    OutputVariableType,
     OutputMeterCumulativeType,
     ShadingBuildingDetailedType
 )
 
 from idfhub.common import idf, CONF, eval_expr, get_variables
+from idfhub.hvac24_1_0 import output_variable
 
 def surface(equipment_name):
     """get surface name for a photovoltaic equipment
@@ -122,19 +121,11 @@ def PV_plant(equipment_name):
             )
         )
         # Generator Produced DC Electricity Rate ou Energy
-        OutputVariable(
-            idf,
-            **OutputVariableType(
-                Key_Value=pv_array.Name,
-                Variable_Name="Generator Produced DC Electricity Rate",
-                Reporting_Frequency="Timestep"
-            )
+        output_variable(
+            "Generator Produced DC Electricity Rate",
+            key=pv_array.Name
         )
-        OutputVariable(
-            idf,
-            **OutputVariableType(
-                Key_Value=pv_array.Name,
-                Variable_Name="Generator Produced DC Electricity Energy",
-                Reporting_Frequency="Timestep"
-            )
+        output_variable(
+            "Generator Produced DC Electricity Energy",
+            key=pv_array.Name
         )

@@ -179,6 +179,7 @@ for required_key in REQUIRED:
         print(f"exiting - check conf {required_key} is missing")
         sys.exit()
 
+DEBUG: dict = CONF.get("debug", {})
 BUILDING_NAME: str = CONF["building_name"]
 ZONES = CONF["zones"]
 LOOPS: list[str] = CONF["loops"]

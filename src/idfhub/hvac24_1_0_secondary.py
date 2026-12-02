@@ -15,7 +15,6 @@ from idfhub.idf_autocomplete.v24_1_0.idf_helpers_short import (
     EnergymanagementsystemSensor, EnergymanagementsystemSensorMeta,
     EnergymanagementsystemGlobalvariable,
     EnergymanagementsystemOutputvariable,
-    OutputVariable,
     BoilerHotwater,
     EnergymanagementsystemActuator,
     EnergymanagementsystemProgram,
@@ -32,7 +31,6 @@ from idfhub.idf_autocomplete.v24_1_0.idf_types_short import (
     EnergymanagementsystemSensorType,
     EnergymanagementsystemGlobalvariableType,
     EnergymanagementsystemOutputvariableType,
-    OutputVariableType,
     BoilerHotwaterType,
     EnergymanagementsystemActuatorType,
     EnergymanagementsystemProgramType,
@@ -46,8 +44,7 @@ from idfhub.idf_autocomplete.v24_1_0.idf_types_short import (
 )
 
 from idfhub.common import idf, CONF
-from idfhub.hvac24_1_0 import equipments
-
+from idfhub.hvac24_1_0 import equipments, output_variable
 
 def create_sensor(*, sensor_name, sensor_type, location_name):
     """create a sensor"""
@@ -191,14 +188,7 @@ def add_ems_vars_to_output(ems_var_names: list[str], name_suffix: str):
                 Update_Frequency="SystemTimestep"
             )
         )
-        OutputVariable(
-            idf,
-            **OutputVariableType(
-                Key_Value="*",
-                Variable_Name=output_name,
-                Reporting_Frequency="Timestep"
-            )
-        )
+        output_variable(output_name)
 
 
 def schedule_control(name: str, sensor_name: str, conf: dict[str, Any]):
@@ -313,14 +303,7 @@ def initialise_sensors(
         )
         sensor_dict[sensor_name] = sensor_object
         # add sensor to output for simple ctrl
-        OutputVariable(
-            idf,
-            **OutputVariableType(
-                Key_Value=location_name,
-                Variable_Name=sensor_type,
-                Reporting_Frequency="Timestep"
-            )
-        )
+        output_variable(sensor_type, key=location_name)
     return sensor_dict
 
 

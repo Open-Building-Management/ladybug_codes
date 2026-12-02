@@ -11,7 +11,7 @@ from idfhub.hvac import (
 )
 # autocompletion use
 from idfhub.idf_autocomplete.v24_1_0.idf_helpers_short import (
-    Timestep, SizingperiodDesignday, Runperiod, RunperiodMeta, Version, Simulationcontrol,
+    Timestep, SizingperiodDesignday, Runperiod, Version, Simulationcontrol,
     Building, Globalgeometryrules,
     SizingParameters, SizingZone, SizingPlant, SizingSystem,
     ZonehvacEquipmentconnections,
@@ -45,6 +45,7 @@ from idfhub.common import (
 )
 
 from idfhub.hvac24_1_0 import (
+    get_report_frequencies, output_variable,
     loops, equipments, kits, controllers,
     schedule_typelimits,
     resolve_side,
@@ -121,7 +122,7 @@ class Outputs:
     def __init__(self, frequency="Timestep"):
         """initialise"""
         self.frequency = frequency
-        self.key="*"
+        self.key = "*"
 
     def set_frequency(self, frequency):
         """set the frequency"""
@@ -141,19 +142,6 @@ class Outputs:
                 Reporting_Frequency=self.frequency
             )
         )
-
-
-def add_variable(variable_name, key="*"):
-    """add a variable to the ep output
-    with a reporting frequency fixed to Timestep"""
-    OutputVariable(
-        idf,
-        **OutputVariableType(
-            Key_Value=key,
-            Variable_Name=variable_name,
-            Reporting_Frequency="Timestep"
-        )
-    )
 
 
 def generate_zone_equipment(equipment_name: str, zone_name: str):
@@ -289,43 +277,49 @@ def basic_zone_sizing(zone_name: str):
     )
 
 
-def add_equipment_variables():
-    """add variables for the declared equipments"""
-    runperiod = idf.getobject(
-        RunperiodMeta.idf_name,
-        "run period"
-    )
-    frequency = "Timestep"
-    nb_years = runperiod["End_Year"] - runperiod["Begin_Year"]
-    if nb_years >= 10:
-        frequency = "Daily"
-    if "force_frequency" in CONF:
-        frequency = CONF["force_frequency"]
-    yml_out = Outputs(frequency)
-    std_out = Outputs()
-
+def setup_output_variables():
+    """configure output variables"""
+    frequency, spc_frequency = get_report_frequencies()
+    spc_out = Outputs(spc_frequency)
+    std_out = Outputs(frequency)
+    # meteo - target is *
+    std_out.add_variable("Site Outdoor Air Drybulb Temperature")
+    std_out.add_variable("Site Outdoor Air Humidity Ratio")
+    std_out.add_variable("Site Outdoor Air Relative Humidity")
+    # zones - target is *
+    std_out.add_variable("Zone Air Temperature")
+    std_out.add_variable("Zone Air Relative Humidity")
+    std_out.add_variable("Zone Air Humidity Ratio")
+    std_out.add_variable("Zone Thermostat Heating Setpoint Temperature")
+    std_out.add_variable("Zone Thermostat Cooling Setpoint Temperature")
+    std_out.add_variable("Zone Mean Air Dewpoint Temperature")
+    # nodes - target is *
+    if CONF.get("verbose"):
+        std_out.add_variable("System Node Setpoint Temperature")
+        std_out.add_variable("System Node Temperature")
     for equipment_name in EQUIPMENTS:
         std_out.set_key(equipment_name)
         if COIL_SYSTEM in equipment_name and COOLING_DX in equipment_name:
             std_out.add_variable("Cooling Coil Total Cooling Rate")
         if PUMP in equipment_name:
-            yml_out.add_variable("Pump Electricity Rate")
+            spc_out.add_variable("Pump Electricity Rate")
+            spc_out.add_variable("Pump Mass Flow Rate")
         if BOREHOLE in equipment_name:
             suffix = "Ground Heat Exchanger"
-            yml_out.add_variable(f"{suffix} Heat Transfer Rate")
-            yml_out.add_variable(f"{suffix} Inlet Temperature")
-            yml_out.add_variable(f"{suffix} Outlet Temperature")
-            yml_out.add_variable(f"{suffix} Average Borehole Temperature")
+            spc_out.add_variable(f"{suffix} Heat Transfer Rate")
+            spc_out.add_variable(f"{suffix} Inlet Temperature")
+            spc_out.add_variable(f"{suffix} Outlet Temperature")
+            spc_out.add_variable(f"{suffix} Average Borehole Temperature")
         if HP in equipment_name:
             suffix = "Heat Pump"
-            yml_out.add_variable(f"{suffix} Load Side Outlet Temperature")
-            yml_out.add_variable(f"{suffix} Load Side Inlet Temperature")
-            yml_out.add_variable(f"{suffix} Source Side Outlet Temperature")
-            yml_out.add_variable(f"{suffix} Source Side Inlet Temperature")
-            yml_out.add_variable(f"{suffix} Source Side Mass Flow Rate")
-            yml_out.add_variable(f"{suffix} Electricity Rate")
-            yml_out.add_variable(f"{suffix} Load Side Heat Transfer Rate")
-            yml_out.add_variable(f"{suffix} Source Side Heat Transfer Rate")
+            spc_out.add_variable(f"{suffix} Load Side Outlet Temperature")
+            spc_out.add_variable(f"{suffix} Load Side Inlet Temperature")
+            spc_out.add_variable(f"{suffix} Source Side Outlet Temperature")
+            spc_out.add_variable(f"{suffix} Source Side Inlet Temperature")
+            spc_out.add_variable(f"{suffix} Source Side Mass Flow Rate")
+            spc_out.add_variable(f"{suffix} Electricity Rate")
+            spc_out.add_variable(f"{suffix} Load Side Heat Transfer Rate")
+            spc_out.add_variable(f"{suffix} Source Side Heat Transfer Rate")
         if BOILER in equipment_name:
             suffix = "Boiler"
             std_out.add_variable(f"{suffix} Heating Rate")
@@ -354,7 +348,7 @@ def add_equipment_variables():
         if FAN in equipment_name:
             std_out.add_variable("Fan Electricity Rate")
             std_out.add_variable("Fan Air Mass Flow Rate")
-        if "baseboard" in equipment_name:
+        if BASEBOARDS in equipment_name:
             std_out.add_variable("Baseboard Total Heating Rate")
             std_out.add_variable("Baseboard Water Inlet Temperature")
             std_out.add_variable("Baseboard Water Outlet Temperature")
@@ -543,11 +537,11 @@ for loop in LOOPS:
         plant_loop.Fluid_Type = "UserDefinedFluidType"
         plant_loop.User_Defined_Fluid_Type = glycol_water_30.Name
         loops[loop] = plant_loop
-        add_variable("Plant Supply Side Cooling Demand Rate", key=loop)
+        output_variable("Plant Supply Side Cooling Demand Rate", key=loop)
     if WATER_HEATING in loop:
         heating_loop = add_plantloop(idf, loop, conf)
         loops[loop] = heating_loop
-    add_variable("Plant Supply Side heating Demand Rate", key=loop)
+    output_variable("Plant Supply Side heating Demand Rate", key=loop)
 
     SizingPlant(
         idf,
@@ -703,25 +697,7 @@ OutputEnergymanagementsystem(idf, **OutputEnergymanagementsystemType(
     EMS_Runtime_Language_Debug_Output_Level="None"
 ))
 
-
-# tout ce tuning des variables de sortie peut être raisonnablement fait avec IDFEditor
-add_variable("Site Outdoor Air Drybulb Temperature")
-add_variable("Site Outdoor Air Humidity Ratio")
-add_variable("Site Outdoor Air Relative Humidity")
-add_variable("Zone Air Temperature")
-add_variable("Zone Air Relative Humidity")
-add_variable("Zone Air Humidity Ratio")
-add_variable("Zone Thermostat Heating Setpoint Temperature")
-add_variable("Zone Thermostat Cooling Setpoint Temperature")
-add_variable("Zone Mean Air Dewpoint Temperature")
-
-if CONF.get("verbose"):
-    add_variable("System Node Setpoint Temperature")
-    add_variable("System Node Temperature")
-
-add_equipment_variables()
-
-add_variable("Pump Mass Flow Rate")
+setup_output_variables()
 
 OutputSqlite(
     idf,

@@ -17,6 +17,7 @@ from idfhub.hvac import (
 from idfhub.hvac24_1_0_airloops import oa_system
 
 from idfhub.idf_autocomplete.v24_1_0.idf_helpers_short import (
+    OutputVariable, RunperiodMeta,
     Scheduletypelimits,ScheduletypelimitsMeta,ScheduleConstant,ScheduleConstantMeta,
     PumpConstantspeed, PumpVariablespeed,
     ScheduleCompact,ScheduleCompactMeta,
@@ -35,6 +36,7 @@ from idfhub.idf_autocomplete.v24_1_0.idf_helpers_short import (
 )
 
 from idfhub.idf_autocomplete.v24_1_0.idf_types_short import (
+    OutputVariableType,
     ScheduletypelimitsType,ScheduleConstantType,
     PumpConstantspeedType, PumpVariablespeedType,
     ScheduleCompactType,
@@ -64,6 +66,38 @@ controllers: dict[str, EpBunch] = {}
 if not idf:
     LOGGER.error("no idf > generate_geometry")
     sys.exit()
+
+
+def get_report_frequencies():
+    """get report frequencies"""
+    runperiod = idf.getobject(
+        RunperiodMeta.idf_name,
+        "run period"
+    )
+    frequency = spc_frequency = "Timestep"
+    nb_years = runperiod["End_Year"] - runperiod["Begin_Year"]
+    if nb_years >= 10:
+        spc_frequency = "Daily"
+    if "force_frequency" in CONF:
+        frequency = spc_frequency = CONF["force_frequency"]
+    return frequency, spc_frequency
+
+
+def output_variable(
+    variable_name,
+    key="*"
+):
+    """add a variable to the ep output"""
+    frequency, _ = get_report_frequencies()
+    OutputVariable(
+        idf,
+        **OutputVariableType(
+            Key_Value=key,
+            Variable_Name=variable_name,
+            Reporting_Frequency=frequency
+        )
+    )
+
 
 def schedule_typelimits(
     name,
