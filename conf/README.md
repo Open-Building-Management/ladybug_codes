@@ -202,3 +202,18 @@ PV_lab:
 ```
 
 Without a `surface` defined, the PV array surface will be exactly the roof of the zone defined in the key. A `surface` key permits to add a specific inclination.
+
+# outputs
+```
+verbose: 1
+```
+outputs temperature and temperature setpoints on all nodes
+```
+debug:
+  fcu: 1
+```
+Outputs temperature, massflow_rate, enthalpy, humidity ratio on fcu nodes to understand how they work.
+
+`force_frequency` can be `Timestep` or `Hourly` or any value value accepted by EnergyPlus.
+
+If more than 10 years of simulation and no custom `force_frequency`, `heatpump` and `borehole` are reported on a daily basis.
