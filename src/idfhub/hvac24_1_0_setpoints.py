@@ -2,17 +2,15 @@
 
 from idfhub.common import idf, CONF, get_logger
 from idfhub.hvac import EPValues, LoopNodes
-from idfhub.hvac24_1_0 import constant_schedule
+from idfhub.hvac24_1_0 import constant_schedule, output_variable
 from idfhub.idf_autocomplete.v24_1_0.idf_helpers_short import (
     SetpointmanagerMultizoneCoolingAverage, SetpointmanagerMultizoneCoolingAverageMeta,
     SetpointmanagerOutdoorairreset,SetpointmanagerOutdoorairresetMeta,
     SetpointmanagerScheduled, ScheduleConstantMeta,
-    OutputVariable,
 )
 from idfhub.idf_autocomplete.v24_1_0.idf_types_short import (
     SetpointmanagerMultizoneCoolingAverageType,
     SetpointmanagerOutdoorairresetType, SetpointmanagerScheduledType,
-    OutputVariableType,
 )
 
 LOGGER = get_logger()
@@ -97,11 +95,4 @@ def oa_reset(loop_name: str, setpoint_name: str, node: str|None = None):
             Setpoint_Node_or_NodeList_Name=node
         )
     )
-    OutputVariable(
-        idf,
-        **OutputVariableType(
-            Key_Value=node,
-            Variable_Name="System Node Setpoint Temperature",
-            Reporting_Frequency="Timestep"
-        )
-    )
+    output_variable("System Node Setpoint Temperature", key=node)

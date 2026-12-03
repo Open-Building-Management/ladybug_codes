@@ -17,6 +17,7 @@ from idfhub.hvac import (
 from idfhub.hvac24_1_0_airloops import oa_system
 
 from idfhub.idf_autocomplete.v24_1_0.idf_helpers_short import (
+    OutputVariable, RunperiodMeta,
     Scheduletypelimits,ScheduletypelimitsMeta,ScheduleConstant,ScheduleConstantMeta,
     PumpConstantspeed, PumpVariablespeed,
     ScheduleCompact,ScheduleCompactMeta,
@@ -35,6 +36,7 @@ from idfhub.idf_autocomplete.v24_1_0.idf_helpers_short import (
 )
 
 from idfhub.idf_autocomplete.v24_1_0.idf_types_short import (
+    OutputVariableType,
     ScheduletypelimitsType,ScheduleConstantType,
     PumpConstantspeedType, PumpVariablespeedType,
     ScheduleCompactType,
@@ -52,7 +54,7 @@ from idfhub.idf_autocomplete.v24_1_0.idf_types_short import (
     ZonecontrolThermostatType,
 )
 
-from idfhub.common import get_logger, idf, CONF, SCHEDULES
+from idfhub.common import get_logger, idf, CONF, SCHEDULES, STD_FREQUENCY
 
 LOGGER = get_logger()
 BYPASS = "bypass"
@@ -64,6 +66,22 @@ controllers: dict[str, EpBunch] = {}
 if not idf:
     LOGGER.error("no idf > generate_geometry")
     sys.exit()
+
+
+def output_variable(
+    variable_name,
+    key="*"
+):
+    """add a variable to the ep output"""
+    OutputVariable(
+        idf,
+        **OutputVariableType(
+            Key_Value=key,
+            Variable_Name=variable_name,
+            Reporting_Frequency=STD_FREQUENCY
+        )
+    )
+
 
 def schedule_typelimits(
     name,

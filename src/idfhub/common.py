@@ -179,6 +179,7 @@ for required_key in REQUIRED:
         print(f"exiting - check conf {required_key} is missing")
         sys.exit()
 
+DEBUG: dict = CONF.get("debug", {})
 BUILDING_NAME: str = CONF["building_name"]
 ZONES = CONF["zones"]
 LOOPS: list[str] = CONF["loops"]
@@ -228,3 +229,15 @@ DEF_RUN_PERIOD = {
 for rpk, rpv in DEF_RUN_PERIOD.items():
     if rpk not in RUN_PERIOD:
         RUN_PERIOD[rpk] = rpv
+
+def get_report_frequencies():
+    """get report frequencies"""
+    std_frequency = spc_frequency = "Timestep"
+    nb_years = RUN_PERIOD["End_Year"] - RUN_PERIOD["Begin_Year"]
+    if nb_years >= 10:
+        spc_frequency = "Daily"
+    if "force_frequency" in CONF:
+        std_frequency = spc_frequency = CONF["force_frequency"]
+    return std_frequency, spc_frequency
+
+STD_FREQUENCY, SPC_FREQUENCY = get_report_frequencies()

@@ -41,9 +41,9 @@ from idfhub.idf_autocomplete.v24_1_0.idf_types_short import (
     OutdoorairNodeType,
 )
 
-from idfhub.common import idf
+from idfhub.common import idf, DEBUG
 from idfhub.hvac24_1_0 import (
-    EPValues,
+    output_variable, EPValues,
     schedule_typelimits, summer,
     constant_schedule, two_season_schedule
 )
@@ -68,28 +68,22 @@ def fcu_cooling(
     air_mixed_node = f"{mixer_name}_mixed_node"
     fan_outlet_node = f"{name}_fan_outlet_node"
     ccw_air_outlet_node = f"{name}_CCW_air_outlet_node"
-    node_names = [
-        oa_in_node,
-        air_mixed_node,
-        zone_air_inlet_node,
-        zone_air_exhaust_node,
-    ]
-    rdd_variables = [
-        "System Node Temperature",
-        "System Node Mass Flow Rate",
-        "System Node Enthalpy",
-        "System Node Humidity Ratio"
-    ]
-    for node_name in node_names:
-        for variable in rdd_variables:
-            OutputVariable(
-                idf,
-                **OutputVariableType(
-                    Key_Value=node_name,
-                    Variable_Name=variable,
-                    Reporting_Frequency="Timestep"
-                )
-            )
+    if DEBUG.get("fcu", 0):
+        node_names = [
+            oa_in_node,
+            air_mixed_node,
+            zone_air_inlet_node,
+            zone_air_exhaust_node,
+        ]
+        rdd_variables = [
+            "System Node Temperature",
+            "System Node Mass Flow Rate",
+            "System Node Enthalpy",
+            "System Node Humidity Ratio"
+        ]
+        for node_name in node_names:
+            for variable in rdd_variables:
+                output_variable(variable, key=node_name)
     mixer = OutdoorairMixer(
         idf,
         **OutdoorairMixerType(
